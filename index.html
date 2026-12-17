@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Suryati</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,700&display=swap" rel="stylesheet">
+<style>
+  html, body { height:100%; margin:0; }
+  body { overflow:hidden; background:#8cc9ee; }
+  canvas { display:block; width:100vw; height:100vh; height:100dvh; }
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="Bendera putih bertuliskan Suryati berkibar di halaman rumput dengan rumah, awan, dan kendaraan yang lewat di jalan"></canvas>
+
+<script>
+/* ============ PENGATURAN ============ */
+// Tempel URL Web App dari Google Apps Script di sini (lihat petunjuk di apps-script.gs)
+const SHEET_URL = "https://script.google.com/macros/s/AKfycbyi3BsXUGHOEmCOhK-6eBN10z8xQJRJXjCmZUSzRYs2eFNT9YhbYKsTn87cn4RT_qov/exec";
+const TEKS_BENDERA = "Suryati";
+const WARNA_TULISAN = "#1f4ed8";   // biru
+
+/* ============ KAIN BENDERA (putih, tulisan biru) ============ */
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const FW = 1000, FH = 600;
+const cloth = document.createElement("canvas");
+cloth.width = FW; cloth.height = FH;
+
+function drawCloth() {
+  const c = cloth.getContext("2d");
+  c.fillStyle = "#ffffff";
+  c.fillRect(0, 0, FW, FH);
+  // garis tepi tipis agar putihnya tetap terbaca di depan langit
+  c.strokeStyle = "#d3ddee";
+  c.lineWidth = 8;
+  c.strokeRect(4, 4, FW - 8, FH - 8);
+
+  c.fillStyle = WARNA_TULISAN;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.font = `italic 700 ${FH * 0.3}px "Cormorant Garamond", Georgia, serif`;
+  c.fillText(TEKS_BENDERA, FW / 2, FH / 2 + FH * 0.02);
+}
+drawCloth();
+if (document.fonts && document.fonts.load) {
+  document.fonts.load(`italic 700 100px "Cormorant Garamond"`).then(drawCloth);
+}
+
+/* ============ PEMANDANGAN ============ */
+let W, H, dpr, skyLayer, landLayer;
+let poleX, flagTop, fw, fh;
+let roadY, roadH, baseCS, vehBottom;
+
+function layer() {
+  const c = document.createElement("canvas");
+  c.width = W * dpr; c.height = H * dpr;
+  const x = c.getContext("2d");
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { c, x };
+}
+function rr(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+function ell(c, x, y, rx, ry, color) {
+  c.fillStyle = color;
+  c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); c.fill();
+}
+
+function buildScene() {
+  const horizon = H * 0.6;
+
+  /* --- langit --- */
+  const S = layer(), s = S.x;
+  const g = s.createLinearGradient(0, 0, 0, horizon + 20);
+  g.addColorStop(0, "#3f9be0");
+  g.addColorStop(1, "#c4e8fb");
+  s.fillStyle = g; s.fillRect(0, 0, W, H);
+  const sg = s.createRadialGradient(W * 0.86, H * 0.12, 4, W * 0.86, H * 0.12, Math.max(W, H) * 0.16);
+  sg.addColorStop(0, "rgba(255,248,210,0.95)");
+  sg.addColorStop(0.25, "rgba(255,244,190,0.5)");
+  sg.addColorStop(1, "rgba(255,244,190,0)");
+  s.fillStyle = sg; s.fillRect(0, 0, W, H);
+  skyLayer = S.c;
+
+  /* --- daratan --- */
+  const L = layer(), l = L.x;
+  // bukit jauh dan dekat
+  [[0.12, 0.34, 0.1], [0.55, 0.5, 0.13], [0.95, 0.4, 0.09]].forEach(([cx, rx, ry]) =>
+    ell(l, W * cx, horizon + 14, W * rx, H * ry, "#86c77a"));
+  [[0.3, 0.42, 0.07], [0.78, 0.45, 0.08]].forEach(([cx, rx, ry]) =>
+    ell(l, W * cx, horizon + 22, W * rx, H * ry, "#62b04f"));
+  // rumput
+  const gy = horizon + H * 0.03;
+  const gg = l.createLinearGradient(0, gy, 0, H);
+  gg.addColorStop(0, "#5cab4c");
+  gg.addColorStop(1, "#2d7a30");
+  l.fillStyle = gg; l.fillRect(0, gy, W, H - gy);
+  // helai rumput (acak tetap)
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 220; i++) {
+    const x = rnd() * W, y = gy + rnd() * (H - gy);
+    l.strokeStyle = rnd() > 0.5 ? "rgba(30,100,35,0.55)" : "rgba(150,220,110,0.5)";
+    l.lineWidth = 1.2;
+    l.beginPath(); l.moveTo(x, y); l.lineTo(x + (rnd() - 0.5) * 4, y - 4 - rnd() * 6); l.stroke();
+  }
+
+  /* --- rumah --- */
+  const baseY = H * 0.78;
+  const hw = Math.min(Math.max(W * 0.22, 120), 230);
+  const hh = hw * 0.55, rh = hw * 0.38;
+  const hx = Math.max(W * 0.17, hw / 2 + 10);
+  ell(l, hx, baseY + 4, hw * 0.62, hw * 0.07, "rgba(0,0,0,0.18)");
+  l.fillStyle = "#8c3a30";
+  l.fillRect(hx + hw * 0.2, baseY - hh - rh * 0.8, hw * 0.09, rh * 0.7);          // cerobong
+  l.fillStyle = "#f4e6c8";
+  l.fillRect(hx - hw / 2, baseY - hh, hw, hh);                                        // dinding
+  l.fillStyle = "#b8443a";
+  l.beginPath();
+  l.moveTo(hx - hw / 2 - 9, baseY - hh);
+  l.lineTo(hx, baseY - hh - rh);
+  l.lineTo(hx + hw / 2 + 9, baseY - hh);
+  l.closePath(); l.fill();                                                            // atap
+  l.fillStyle = "#7a4a2b";
+  rr(l, hx - hw * 0.09, baseY - hh * 0.62, hw * 0.18, hh * 0.62, 2); l.fill();        // pintu
+  ell(l, hx + hw * 0.055, baseY - hh * 0.3, 1.8, 1.8, "#f0d27a");
+  [hx - hw * 0.38, hx + hw * 0.18].forEach(wx => {                                    // jendela
+    const wy = baseY - hh * 0.78, ww = hw * 0.2, wh = hh * 0.42;
+    l.fillStyle = "#ffffff"; l.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
+    l.fillStyle = "#bfe3f7"; l.fillRect(wx, wy, ww, wh);
+    l.fillStyle = "#ffffff";
+    l.fillRect(wx + ww / 2 - 1, wy, 2, wh);
+    l.fillRect(wx, wy + wh / 2 - 1, ww, 2);
+  });
+
+  /* --- tiang bendera --- */
+  fw = Math.min(Math.max(W * (H > W ? 0.34 : 0.17), 100), 230);
+  fh = fw * (FH / FW);
+  poleX = W * 0.5;
+  const poleBase = H * 0.8;
+  const poleH = Math.max(H * 0.42, fh + 70);
+  const poleTop = poleBase - poleH;
+  flagTop = poleTop + 10;
+  ell(l, poleX, poleBase + 2, 16, 4, "rgba(0,0,0,0.2)");
+  const pg = l.createLinearGradient(poleX - 3, 0, poleX + 3, 0);
+  pg.addColorStop(0, "#8d96a3"); pg.addColorStop(0.45, "#f1f4f8"); pg.addColorStop(1, "#6a7381");
+  l.fillStyle = pg; l.fillRect(poleX - 3, poleTop, 6, poleH);
+  ell(l, poleX, poleTop - 3, 5, 5, "#e8d27a");
+
+  /* --- jalan + mobil --- */
+  roadY = H * 0.86; roadH = H * 0.09;
+  l.fillStyle = "#4a4f57"; l.fillRect(0, roadY, W, roadH);
+  l.fillStyle = "#6b717b"; l.fillRect(0, roadY, W, 2);
+  l.fillStyle = "#f1f1f1";
+  for (let x = 0; x < W; x += 60) l.fillRect(x, roadY + roadH / 2 - 1.5, 32, 3);
+
+  baseCS = Math.min(Math.max(W * 0.22, 130), 240);
+  vehBottom = roadY + roadH * 0.82;
+  landLayer = L.c;
+}
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  buildScene();
+  if (reduceMotion) frame(1.2);
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* ============ LALU LINTAS ============ */
+// urutan: mobil merah -> Avanza -> ambulan -> mobil box -> sedan -> Avanza -> ... (berulang)
+const URUTAN = ["hatch", "avanza", "ambulan", "box", "sedan"];
+const SKALA = { hatch: 1, avanza: 1.12, ambulan: 1.15, box: 1.35, sedan: 1.18 };
+const KECEPATAN = { hatch: 1, avanza: 1.05, ambulan: 1.4, box: 0.8, sedan: 1.1 };
+let idxKend = 0, posX = null, lastT = null;
+
+function poly(pts, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath(); ctx.fill();
+}
+function roda(wx, wcy, wr, rot) {
+  ell(ctx, wx, wcy, wr * 1.14, wr * 1.14, "rgba(0,0,0,0.28)");
+  ell(ctx, wx, wcy, wr, wr, "#1c1f24");
+  ell(ctx, wx, wcy, wr * 0.58, wr * 0.58, "#c3c9d2");
+  ctx.strokeStyle = "#69717c";
+  ctx.lineWidth = Math.max(1, wr * 0.12);
+  for (let k = 0; k < 3; k++) {
+    const a = rot + k * Math.PI / 3;
+    ctx.beginPath();
+    ctx.moveTo(wx - Math.cos(a) * wr * 0.55, wcy - Math.sin(a) * wr * 0.55);
+    ctx.lineTo(wx + Math.cos(a) * wr * 0.55, wcy + Math.sin(a) * wr * 0.55);
+    ctx.stroke();
+  }
+  ell(ctx, wx, wcy, wr * 0.12, wr * 0.12, "#3a4048");
+}
+function lampu(cx, y, cs) {
+  ell(ctx, cx + cs * 0.48, y, cs * 0.025, cs * 0.03, "#ffe27a");
+  ell(ctx, cx - cs * 0.48, y, cs * 0.02, cs * 0.03, "#9b1c14");
+}
+
+function gambarKendaraan(type, cx, cs, t) {
+  const bottom = vehBottom + Math.sin(t * 16) * 0.5;
+  const wr = (type === "box" ? 0.1 : 0.095) * cs;
+  const wcy = bottom - wr;
+  const rot = posX / wr;
+  ell(ctx, cx, bottom + 1, cs * 0.52, cs * 0.04, "rgba(0,0,0,0.3)");
+
+  if (type === "hatch") {
+    const bodyH = cs * 0.2, top = wcy - bodyH * 0.55, cab = cs * 0.17, col = "#d94a3d";
+    poly([[cx - cs * 0.22, top + 2], [cx - cs * 0.13, top - cab], [cx + cs * 0.14, top - cab], [cx + cs * 0.29, top + 2]], col);
+    rr(ctx, cx - cs * 0.5, top, cs, bodyH, cs * 0.05); ctx.fillStyle = col; ctx.fill();
+    poly([[cx - cs * 0.17, top - 1], [cx - cs * 0.105, top - cab * 0.84], [cx - cs * 0.01, top - cab * 0.84], [cx - cs * 0.01, top - 1]], "#cfeaf8");
+    poly([[cx + cs * 0.015, top - 1], [cx + cs * 0.015, top - cab * 0.84], [cx + cs * 0.125, top - cab * 0.84], [cx + cs * 0.24, top - 1]], "#cfeaf8");
+    lampu(cx, top + bodyH * 0.3, cs);
+    roda(cx - cs * 0.28, wcy, wr, rot); roda(cx + cs * 0.28, wcy, wr, rot);
+
+  } else if (type === "avanza") {          // MPV perak, kabin panjang 3 kaca
+    const bodyH = cs * 0.22, top = wcy - bodyH * 0.55, cab = cs * 0.21, col = "#cdd3db";
+    poly([[cx - cs * 0.41, top + 2], [cx - cs * 0.38, top - cab], [cx + cs * 0.12, top - cab], [cx + cs * 0.27, top + 2]], col);
+    rr(ctx, cx - cs * 0.5, top, cs, bodyH, cs * 0.05); ctx.fillStyle = col; ctx.fill();
+    poly([[cx - cs * 0.36, top - 1], [cx - cs * 0.345, top - cab * 0.85], [cx + cs * 0.105, top - cab * 0.85], [cx + cs * 0.235, top - 1]], "#bfe0f2");
+    ctx.fillStyle = col;                                                       // tiang pemisah kaca
+    ctx.fillRect(cx - cs * 0.19, top - cab, cs * 0.02, cab);
+    ctx.fillRect(cx - cs * 0.01, top - cab, cs * 0.02, cab);
+    ctx.fillStyle = "#8d96a3"; ctx.fillRect(cx - cs * 0.5, top + bodyH * 0.62, cs, cs * 0.012); // lis bawah
+    ctx.fillStyle = "#2b2f36"; ctx.fillRect(cx + cs * 0.455, top + bodyH * 0.18, cs * 0.04, cs * 0.03); // gril
+    lampu(cx, top + bodyH * 0.28, cs);
+    roda(cx - cs * 0.3, wcy, wr, rot); roda(cx + cs * 0.3, wcy, wr, rot);
+
+  } else if (type === "sedan") {           // sedan biru, kabin landai
+    const bodyH = cs * 0.17, top = wcy - bodyH * 0.55, col = "#2b4a8b";
+    poly([[cx - cs * 0.27, top + 2], [cx - cs * 0.13, top - cs * 0.15], [cx + cs * 0.09, top - cs * 0.15], [cx + cs * 0.29, top + 2]], col);
+    rr(ctx, cx - cs * 0.5, top, cs, bodyH, cs * 0.06); ctx.fillStyle = col; ctx.fill();
+    poly([[cx - cs * 0.225, top - 1], [cx - cs * 0.12, top - cs * 0.128], [cx - cs * 0.01, top - cs * 0.128], [cx - cs * 0.01, top - 1]], "#cfe5f4");
+    poly([[cx + cs * 0.015, top - 1], [cx + cs * 0.015, top - cs * 0.128], [cx + cs * 0.085, top - cs * 0.128], [cx + cs * 0.24, top - 1]], "#cfe5f4");
+    ctx.fillStyle = "#1c3366"; ctx.fillRect(cx - cs * 0.5, top + bodyH * 0.6, cs, cs * 0.012);
+    lampu(cx, top + bodyH * 0.3, cs);
+    roda(cx - cs * 0.3, wcy, wr, rot); roda(cx + cs * 0.3, wcy, wr, rot);
+
+  } else if (type === "ambulan") {         // van putih, strip merah, lampu sirene berkedip
+    const vanBottom = bottom - wr * 0.6, vanH = cs * 0.42, vanTop = vanBottom - vanH;
+    ctx.fillStyle = "#f7f8fa";
+    rr(ctx, cx - cs * 0.5, vanTop, cs * 0.64, vanH, 5); ctx.fill();
+    poly([[cx + cs * 0.1, vanTop], [cx + cs * 0.3, vanTop], [cx + cs * 0.5, vanTop + vanH * 0.55], [cx + cs * 0.5, vanBottom], [cx + cs * 0.1, vanBottom]], "#f7f8fa");
+    poly([[cx + cs * 0.17, vanTop + vanH * 0.1], [cx + cs * 0.29, vanTop + vanH * 0.1], [cx + cs * 0.43, vanTop + vanH * 0.5], [cx + cs * 0.17, vanTop + vanH * 0.5]], "#bfe0f2");
+    ctx.fillStyle = "#d32f2f";
+    ctx.fillRect(cx - cs * 0.5, vanTop + vanH * 0.64, cs, vanH * 0.1);           // strip
+    const cxs = cx - cs * 0.22, cys = vanTop + vanH * 0.22, q = cs * 0.1;       // palang merah
+    ctx.fillRect(cxs - q * 0.17, cys - q * 0.5, q * 0.34, q);
+    ctx.fillRect(cxs - q * 0.5, cys - q * 0.17, q, q * 0.34);
+    ctx.font = `bold ${Math.max(7, cs * 0.055)}px sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    ctx.fillText("AMBULAN", cx - cs * 0.22, vanTop + vanH * 0.58);
+    const on = Math.floor(t * 5) % 2 === 0;                                      // sirene
+    const lx = cx - cs * 0.02, ly = vanTop - cs * 0.035;
+    ctx.fillStyle = on ? "#ff2d2d" : "#6e1515"; ctx.fillRect(lx, ly, cs * 0.06, cs * 0.035);
+    ctx.fillStyle = on ? "#1c2f66" : "#3d7bff"; ctx.fillRect(lx + cs * 0.06, ly, cs * 0.06, cs * 0.035);
+    const gx = on ? lx + cs * 0.03 : lx + cs * 0.09;
+    const gl = ctx.createRadialGradient(gx, ly, 1, gx, ly, cs * 0.2);
+    gl.addColorStop(0, on ? "rgba(255,60,60,0.55)" : "rgba(70,130,255,0.55)");
+    gl.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = gl; ctx.fillRect(gx - cs * 0.2, ly - cs * 0.2, cs * 0.4, cs * 0.4);
+    lampu(cx, vanTop + vanH * 0.82, cs);
+    roda(cx - cs * 0.3, wcy, wr, rot); roda(cx + cs * 0.3, wcy, wr, rot);
+
+  } else if (type === "box") {             // truk box: bak putih berstrip biru, kabin oranye
+    const cb = wcy - wr * 0.15, ct = cb - cs * 0.46;
+    ctx.fillStyle = "#2b2f36"; ctx.fillRect(cx - cs * 0.5, cb - 2, cs, wr * 0.55);   // sasis
+    ctx.fillStyle = "#f1f4f8";
+    rr(ctx, cx - cs * 0.5, ct, cs * 0.7, cb - ct, 4); ctx.fill();                     // bak
+    ctx.fillStyle = "#1f66c9";
+    ctx.fillRect(cx - cs * 0.5, ct + (cb - ct) * 0.55, cs * 0.7, (cb - ct) * 0.14);   // strip biru
+    ctx.fillRect(cx - cs * 0.44, ct + (cb - ct) * 0.16, cs * 0.16, (cb - ct) * 0.2);  // logo
+    poly([[cx + cs * 0.22, ct + cs * 0.08], [cx + cs * 0.37, ct + cs * 0.08], [cx + cs * 0.5, ct + cs * 0.26], [cx + cs * 0.5, cb], [cx + cs * 0.22, cb]], "#f0a030");
+    poly([[cx + cs * 0.255, ct + cs * 0.12], [cx + cs * 0.355, ct + cs * 0.12], [cx + cs * 0.44, ct + cs * 0.25], [cx + cs * 0.255, ct + cs * 0.25]], "#bfe0f2");
+    ell(ctx, cx + cs * 0.48, cb - cs * 0.05, cs * 0.022, cs * 0.028, "#ffe27a");
+    ell(ctx, cx - cs * 0.49, cb - cs * 0.05, cs * 0.015, cs * 0.028, "#9b1c14");
+    roda(cx - cs * 0.36, wcy, wr, rot); roda(cx - cs * 0.2, wcy, wr, rot); roda(cx + cs * 0.34, wcy, wr, rot);
+  }
+}
+
+function gambarLaluLintas(t) {
+  if (posX === null) { posX = W * 0.72; lastT = t; }
+  const dt = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
+  let type = URUTAN[idxKend];
+  posX += Math.max(W * 0.17, 90) * KECEPATAN[type] * dt;
+
+  let cs = baseCS * SKALA[type];
+  if (posX > W + cs * 0.6 + 30) {                       // keluar layar -> kendaraan berikutnya muncul dari kiri
+    idxKend = idxKend < URUTAN.length - 1 ? idxKend + 1 : 1;   // setelah sedan kembali ke Avanza
+    type = URUTAN[idxKend];
+    cs = baseCS * SKALA[type];
+    posX = -(cs * 0.6 + 30) - W * 0.04;
+  }
+  gambarKendaraan(type, posX, cs, t);
+}
+
+/* ============ ANIMASI ============ */
+const awan = [
+  { x: 0.10, y: 0.12, s: 1.3, v: 9 },
+  { x: 0.40, y: 0.21, s: 0.9, v: 6 },
+  { x: 0.65, y: 0.08, s: 1.1, v: 7 },
+  { x: 0.88, y: 0.27, s: 0.8, v: 5 },
+  { x: 0.25, y: 0.33, s: 0.7, v: 4 }
+];
+function drawCloud(x, y, k) {
+  ctx.fillStyle = "rgba(255,255,255,0.94)";
+  [[0, 0, 38, 16], [-26, 5, 26, 12], [24, 4, 28, 13], [-6, -9, 22, 15]].forEach(([dx, dy, rx, ry]) => {
+    ctx.beginPath(); ctx.ellipse(x + dx * k, y + dy * k, rx * k, ry * k, 0, 0, Math.PI * 2); ctx.fill();
+  });
+}
+
+function frame(t) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(skyLayer, 0, 0, W, H);
+
+  // awan melayang pelan
+  const k = Math.min(1.4, Math.max(0.6, W / 1000));
+  const span = W + 300;
+  awan.forEach(a => {
+    const x = ((a.x * span + t * a.v) % span) - 150;
+    drawCloud(x, a.y * H, a.s * k);
+  });
+
+  ctx.drawImage(landLayer, 0, 0, W, H);
+  gambarLaluLintas(t);
+
+  // bendera: iris vertikal bergelombang
+  const fx = poleX + 3;
+  const step = 2;
+  const amp = fw * 0.055;
+  const k1 = (Math.PI * 2 * 1.35) / fw;
+  const k2 = (Math.PI * 2 * 2.7) / fw;
+  const sx = FW / fw;
+
+  for (let x = 0; x < fw; x += step) {
+    const u = x / fw;
+    const grow = Math.pow(u, 0.9);
+    const p1 = x * k1 - t * 2.6;
+    const p2 = x * k2 - t * 3.9 + 1.3;
+    const off = (Math.sin(p1) * amp + Math.sin(p2) * amp * 0.28) * grow;
+    const slope = (Math.cos(p1) * amp * k1 + Math.cos(p2) * amp * 0.28 * k2) * grow;
+    const y = flagTop + off + Math.sin(t * 1.7 + u * 2) * 1.0 * grow;
+
+    ctx.drawImage(cloth, x * sx, 0, step * sx, FH, fx + x, y, step + 0.6, fh);
+
+    const dark = Math.min(0.3, Math.max(0, 0.05 + slope * 0.55));
+    if (dark > 0.005) {
+      ctx.fillStyle = `rgba(28,40,70,${dark})`;
+      ctx.fillRect(fx + x, y, step + 0.6, fh);
+    }
+  }
+}
+
+if (!reduceMotion) {
+  const start = performance.now();
+  (function loop(now) {
+    frame((now - start) / 1000);
+    requestAnimationFrame(loop);
+  })(start);
+}
+
+/* ============ CATAT KUNJUNGAN KE GOOGLE SHEET ============ */
+function deteksiPerangkat() {
+  const ua = navigator.userAgent;
+  let os = "Tidak diketahui";
+  if (/Android\s([\d.]+)/.test(ua)) os = "Android " + RegExp.$1;
+  else if (/iPhone|iPad|iPod/.test(ua)) os = "iOS" + (/OS ([\d_]+)/.test(ua) ? " " + RegExp.$1.replace(/_/g, ".") : "");
+  else if (/Windows NT/.test(ua)) os = "Windows";
+  else if (/Mac OS X/.test(ua)) os = "macOS";
+  else if (/Linux/.test(ua)) os = "Linux";
+
+  let browser = "Lainnya";
+  if (/Edg\//.test(ua)) browser = "Edge";
+  else if (/OPR\/|Opera/.test(ua)) browser = "Opera";
+  else if (/SamsungBrowser/.test(ua)) browser = "Samsung Internet";
+  else if (/Firefox\//.test(ua)) browser = "Firefox";
+  else if (/Chrome\//.test(ua)) browser = "Chrome";
+  else if (/Safari\//.test(ua)) browser = "Safari";
+
+  const jenis = /Mobi|Android.+Mobile|iPhone|iPod/.test(ua) ? "HP"
+              : /iPad|Tablet|Android(?!.*Mobile)/.test(ua) ? "Tablet" : "Komputer";
+
+  let model = "";
+  if (/Android[^;]*;\s([^;)]+?)(?:\sBuild|\))/.test(ua)) model = RegExp.$1.trim();
+  else if (/iPhone/.test(ua)) model = "iPhone";
+  else if (/iPad/.test(ua)) model = "iPad";
+  return { jenis, os, browser, model };
+}
+
+async function ambilModel(info) {
+  try {
+    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+      const h = await navigator.userAgentData.getHighEntropyValues(["model"]);
+      if (h.model) info.model = h.model;
+    }
+  } catch (e) {}
+  return info;
+}
+
+async function ambilKota() {
+  const sumber = [
+    ["https://ipapi.co/json/", d => d.city],
+    ["https://ipwho.is/", d => d.city]
+  ];
+  for (const [url, ambil] of sumber) {
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 4000);
+      const r = await fetch(url, { signal: ctl.signal });
+      clearTimeout(timer);
+      const kota = ambil(await r.json());
+      if (kota) return kota;
+    } catch (e) {}
+  }
+  return "Tidak diketahui";
+}
+
+async function catatKunjungan() {
+  if (!SHEET_URL || SHEET_URL.startsWith("PASTE_")) return;   // belum diatur
+  try {
+    const info = await ambilModel(deteksiPerangkat());
+    const perangkat = [info.jenis, info.os, info.browser, info.model].filter(Boolean).join(" · ");
+    const kota = await ambilKota();
+    await fetch(SHEET_URL, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ perangkat, kota })
+    });
+  } catch (e) { /* diam saja, jangan ganggu tampilan */ }
+}
+catatKunjungan();
+</script>
+</body>
+</html>
